@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Eye-Gaze Pentatonic Music Keyboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =========================================================================
+       CORE ACCESSIBILITY & FULL-SCREEN LAYOUT
+       Pure black background (#000000) for maximum figure-ground contrast
+       ========================================================================= */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    /* =========================================================================
+       PIANO / PENTATONIC KEY STYLING & HIGH-CONTRAST INTERACTION STATES
+       ========================================================================= */
+    .piano-key {
+      position: relative;
+      flex: 1 1 0%;
+      height: 100%;
+      border-radius: 26px;
+      border: 6px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(16px, 3.5vh, 42px) 10px;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 0.12s ease,
+                  box-shadow 0.12s ease,
+                  filter 0.12s ease;
+      will-change: transform, box-shadow;
+    }
+
+    /* Active gaze hover state: unmistakable thick glowing white border */
+    .piano-key.gazing {
+      border-color: #ffffff;
+      box-shadow:
+        0 0 0 6px #ffffff,
+        0 0 36px 8px rgba(255, 255, 255, 0.9),
+        inset 0 0 30px rgba(255, 255, 255, 0.45);
+      transform: scale(1.018);
+      z-index: 10;
+    }
+
+    /* Rewarding play bounce animation */
+    @keyframes keyBounce {
+      0%   { transform: scale(1.02); }
+      25%  { transform: scale(0.95); }
+      60%  { transform: scale(1.045); }
+      100% { transform: scale(1.015); }
+    }
+
+    .piano-key.playing {
+      animation: keyBounce 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Rising translucent highlight fill during dwell */
+    .dwell-rise {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 0%;
+      background: linear-gradient(to top, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.16));
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Bright white flash overlay when note triggers */
+    .play-flash {
+      position: absolute;
+      inset: 0;
+      background-color: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    @keyframes flashBurst {
+      0%   { opacity: 0.88; }
+      100% { opacity: 0; }
+    }
+
+    .piano-key.flashing .play-flash {
+      animation: flashBurst 0.45s ease-out forwards;
+    }
+
+    /* Expanding pulse ring on note trigger */
+    .pulse-ring {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 140px;
+      height: 140px;
+      margin-left: -70px;
+      margin-top: -70px;
+      border-radius: 9999px;
+      border: 14px solid #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 18;
+    }
+
+    @keyframes expandRing {
+      0%   { transform: scale(0.6); opacity: 1; border-width: 16px; }
+      100% { transform: scale(3.2); opacity: 0; border-width: 2px; }
+    }
+
+    .piano-key.pulsing .pulse-ring {
+      animation: expandRing 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Central SVG Dwell Progress Ring */
+    .dwell-ring-container {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.85);
+      width: clamp(110px, 14vw, 185px);
+      height: clamp(110px, 14vw, 185px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease, transform 0.15s ease;
+      z-index: 15;
+      filter: drop-shadow(0 0 12px rgba(0, 0, 0, 0.85));
+    }
+
+    .piano-key.gazing .dwell-ring-container {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* Key Content (Note Letter + Geometric Icon) */
+    .key-shape-wrap {
+      position: relative;
+      z-index: 5;
+      width: clamp(64px, 9vw, 130px);
+      height: clamp(64px, 9vw, 130px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .key-note-label {
+      position: relative;
+      z-index: 5;
+      font-size: clamp(3.6rem, 9.5vw, 8.5rem);
+      font-weight: 900;
+      line-height: 0.95;
+      letter-spacing: -0.03em;
+      pointer-events: none;
+    }
+
+    .key-sub-label {
+      position: relative;
+      z-index: 5;
+      font-size: clamp(1rem, 1.8vw, 1.5rem);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.88;
+      pointer-events: none;
+    }
+
+    /* =========================================================================
+       LARGE HIGH-CONTRAST GAZE POINTER (TOGGLEABLE)
+       ========================================================================= */
+    #gaze-pointer {
+      position: fixed;
+      top: -200px;
+      left: -200px;
+      width: 68px;
+      height: 68px;
+      margin-left: -34px;
+      margin-top: -34px;
+      border-radius: 9999px;
+      border: 6px solid #ffffff;
+      box-shadow:
+        0 0 0 4px #000000,
+        0 0 24px 6px rgba(255, 255, 255, 0.95);
+      pointer-events: none;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #gaze-pointer::after {
+      content: '';
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+    }
+
+    #gaze-pointer.active {
+      display: flex;
+    }
+
+    /* =========================================================================
+       TEACHER BAR CUSTOM HIGH-CONTRAST RANGE SLIDERS
+       ========================================================================= */
+    input[type="range"].teacher-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 10px;
+      border-radius: 9999px;
+      background: #333333;
+      outline: none;
+      border: 1px solid #666666;
+    }
+
+    input[type="range"].teacher-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #ffffff;
+    }
+
+    input[type="range"].teacher-slider::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #ffffff;
+    }
+
+    /* =========================================================================
+       RESPONSIVE KEYBOARD GAP & FULL-SCREEN FILL
+       Minimum 20px pure-black spacing between keys
+       ========================================================================= */
+    #keyboard-container {
+      display: flex;
+      flex-direction: row;
+      gap: clamp(20px, 2.2vw, 32px);
+      padding: clamp(14px, 2vh, 24px) clamp(16px, 2.2vw, 30px);
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
+      background-color: #000000;
+    }
+
+    @media (max-width: 640px) {
+      #keyboard-container {
+        gap: 16px;
+        padding: 12px;
+      }
+      .piano-key {
+        border-radius: 18px;
+        padding: 14px 4px;
+      }
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-black text-white overflow-hidden">
+
+  <!-- =========================================================================
+       LARGE HIGH-CONTRAST GAZE POINTER (FOLLOWS CURSOR / EYE TRACKER)
+       ========================================================================= -->
+  <div id="gaze-pointer" aria-hidden="true"></div>
+
+  <!-- =========================================================================
+       WELCOME / AUDIO UNLOCK OVERLAY (HUGE, HIGH-CONTRAST)
+       ========================================================================= -->
+  <div id="start-overlay"
+       class="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center"
+       role="dialog"
+       aria-modal="true"
+       aria-label="Start Music Keyboard">
+    <div class="max-w-3xl w-full flex flex-col items-center gap-6">
+      <div class="flex items-center justify-center gap-4">
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FFE600]"></span>
+        <span class="inline-block w-8 h-8 rounded-lg bg-[#00F0FF]"></span>
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FF2E93]"></span>
+        <span class="inline-block w-8 h-8 rounded-lg bg-[#39FF14]"></span>
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FF8C00]"></span>
+      </div>
+
+      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white">
+        PENTATONIC EYE-GAZE KEYBOARD
+      </h1>
+
+      <p class="text-lg sm:text-2xl font-bold text-gray-200 max-w-2xl">
+        High-contrast accessible music keyboard with adjustable eye-gaze dwell (0.5s – 2.0s) and maximum-loudness instruments.
+      </p>
+
+      <button id="start-music-btn"
+              type="button"
+              class="mt-2 w-full max-w-2xl py-8 sm:py-10 px-8 rounded-3xl bg-[#FFE600] text-black text-3xl sm:text-5xl font-black tracking-wide border-8 border-white shadow-[0_0_50px_rgba(255,230,0,0.65)] hover:scale-[1.03] active:scale-[0.98] transition-transform cursor-pointer">
+        TAP OR CLICK TO START MUSIC
+      </button>
+
+      <p class="text-sm sm:text-base text-gray-400 font-semibold">
+        Teacher Tip: All settings in the top bar are click-only so students cannot accidentally change them with eye gaze.
+      </p>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       TEACHER CONTROL BAR (CLICK-ONLY, STUDENT-SAFE — NEVER RESPONDS TO DWELL)
+       ========================================================================= -->
+  <header id="teacher-bar"
+          class="w-full bg-[#111111] border-b-2 border-[#333333] px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 z-30 shrink-0"
+          aria-label="Teacher Controls">
+
+    <!-- Left Group: Sound, Octave, Keys -->
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+      <!-- Instrument Selector -->
+      <div class="flex items-center gap-1.5 bg-[#1e1e1e] px-2.5 py-1.5 rounded-xl border border-[#444444]">
+        <label for="instrument-select" class="text-xs font-extrabold uppercase tracking-wider text-yellow-300">Sound</label>
+        <select id="instrument-select"
+                class="bg-black text-white text-sm font-bold rounded-lg px-2 py-1 border border-gray-500 focus:outline-none focus:border-yellow-400 cursor-pointer">
+          <option value="xylophone">1. Xylophone / Marimba</option>
+          <option value="epiano">2. Electric Piano</option>
+          <option value="bells">3. Magic Bells / Chimes</option>
+          <option value="organ">4. Super Synth Organ</option>
+          <option value="brass">5. Fun Brass Horn</option>
+          <option value="steeldrum">6. Steel Drum</option>
+        </select>
+      </div>
+
+      <!-- 5-Key / 6-Key Toggle -->
+      <button id="keys-count-btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-[#1e1e1e] hover:bg-[#2c2c2c] border border-[#555555] text-sm font-extrabold text-white cursor-pointer transition-colors"
+              title="Toggle between 5 keys (C-D-E-G-A) and 6 keys (adds High C)">
+        Keys: <span id="keys-count-label" class="text-[#00F0FF]">5 Keys</span>
+      </button>
+
+      <!-- Octave Selector -->
+      <div class="flex items-center bg-[#1e1e1e] p-1 rounded-xl border border-[#444444]" role="group" aria-label="Octave Selector">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-gray-300 px-1.5">Octave</span>
+        <button type="button" data-octave="3" class="octave-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">Low</button>
+        <button type="button" data-octave="4" class="octave-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer bg-[#FFE600] text-black">Mid</button>
+        <button type="button" data-octave="5" class="octave-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">High</button>
+      </div>
+    </div>
+
+    <!-- Middle Group: Dwell Time Slider & Volume Slider -->
+    <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+      <!-- Dwell Duration Slider (0.5s – 2.0s) -->
+      <div class="flex items-center gap-2 bg-[#1e1e1e] px-3 py-1.5 rounded-xl border border-[#444444]">
+        <label for="dwell-slider" class="text-xs font-extrabold uppercase tracking-wider text-[#39FF14]">Dwell</label>
+        <input id="dwell-slider"
+               type="range"
+               min="0.5"
+               max="2.0"
+               step="0.1"
+               value="1.0"
+               class="teacher-slider w-24 sm:w-32" />
+        <span id="dwell-readout" class="text-base font-black text-white min-w-[3.1rem] text-right tabular-nums">1.0s</span>
+      </div>
+
+      <!-- Volume Slider (Default 100% MAX BOOST) -->
+      <div class="flex items-center gap-2 bg-[#1e1e1e] px-3 py-1.5 rounded-xl border border-[#444444]">
+        <label for="volume-slider" class="text-xs font-extrabold uppercase tracking-wider text-[#FF8C00]">Vol</label>
+        <input id="volume-slider"
+               type="range"
+               min="0"
+               max="100"
+               step="5"
+               value="100"
+               class="teacher-slider w-20 sm:w-24" />
+        <span id="volume-readout" class="text-xs font-black text-white min-w-[3.6rem] text-right tabular-nums">MAX</span>
+      </div>
+    </div>
+
+    <!-- Right Group: Repeat Toggle, Gaze Cursor Toggle, Lock/Hide Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Repeat While Gazing Toggle -->
+      <button id="repeat-toggle-btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-[#1e1e1e] hover:bg-[#2c2c2c] border border-[#555555] text-xs sm:text-sm font-extrabold text-white cursor-pointer transition-colors"
+              title="Off: look away and back to replay. On: repeats automatically while gazing.">
+        Repeat: <span id="repeat-label" class="text-gray-400">OFF</span>
+      </button>
+
+      <!-- Large Gaze Cursor Toggle -->
+      <button id="cursor-toggle-btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-[#1e1e1e] hover:bg-[#2c2c2c] border border-[#555555] text-xs sm:text-sm font-extrabold text-white cursor-pointer transition-colors"
+              title="Show a large high-contrast glowing ring following the eye-tracker cursor">
+        Gaze Ring: <span id="cursor-label" class="text-[#39FF14]">ON</span>
+      </button>
+
+      <!-- Lock / Hide Teacher Controls -->
+      <button id="hide-controls-btn"
+              type="button"
+              class="px-3.5 py-1.5 rounded-xl bg-[#FF2E93] hover:bg-[#ff4ba3] text-white text-xs sm:text-sm font-black border-2 border-white cursor-pointer transition-transform active:scale-95"
+              title="Hide teacher bar for a 100% distraction-free full-screen keyboard">
+        🔒 Lock / Hide
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       FLOATING CORNER UNLOCK BUTTON (VISIBLE ONLY WHEN TEACHER BAR IS HIDDEN)
+       Click-only, positioned cleanly in the top-right corner
+       ========================================================================= -->
+  <button id="unlock-controls-btn"
+          type="button"
+          class="hidden fixed top-2 right-2 z-40 px-3 py-1.5 rounded-xl bg-[#1a1a1a]/90 hover:bg-[#333333] text-gray-200 hover:text-white text-xs font-extrabold border-2 border-gray-500 cursor-pointer shadow-lg"
+          title="Click to show Teacher Controls">
+    🔓 Teacher Controls
+  </button>
+
+  <!-- =========================================================================
+       MAIN FULL-SCREEN PENTATONIC KEYBOARD CONTAINER (85%+ TO 100% SCREEN)
+       ========================================================================= -->
+  <main id="keyboard-container" aria-label="Pentatonic Music Keyboard">
+    <!-- Keys are dynamically rendered here for crisp 5-key / 6-key switching -->
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =======================================================================
+         1. KEY DEFINITIONS (C MAJOR PENTATONIC + OPTIONAL HIGH C)
+            WCAG AAA High-Contrast Colors + Distinct Geometric SVG Shapes
+         ======================================================================= */
+      const PENTATONIC_KEYS = [
+        {
+          id: 'C',
+          label: 'C',
+          subLabel: 'DO',
+          semitoneOffset: 0, // C
+          bgColor: '#FFE600', // Electric Yellow
+          textColor: '#000000',
+          shapeName: 'Circle',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <circle cx="50" cy="50" r="40" fill="currentColor" />
+            </svg>`
+        },
+        {
+          id: 'D',
+          label: 'D',
+          subLabel: 'RE',
+          semitoneOffset: 2, // D
+          bgColor: '#00F0FF', // Vivid Cyan
+          textColor: '#000000',
+          shapeName: 'Triangle',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,8 94,88 6,88" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+            </svg>`
+        },
+        {
+          id: 'E',
+          label: 'E',
+          subLabel: 'MI',
+          semitoneOffset: 4, // E
+          bgColor: '#FF2E93', // Hot Magenta / Pink
+          textColor: '#FFFFFF',
+          shapeName: 'Square',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <rect x="12" y="12" width="76" height="76" rx="10" fill="currentColor" />
+            </svg>`
+        },
+        {
+          id: 'G',
+          label: 'G',
+          subLabel: 'SOL',
+          semitoneOffset: 7, // G
+          bgColor: '#39FF14', // Neon Green
+          textColor: '#000000',
+          shapeName: 'Star',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,6 63,36 96,39 71,60 79,93 50,75 21,93 29,60 4,39 37,36" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round" />
+            </svg>`
+        },
+        {
+          id: 'A',
+          label: 'A',
+          subLabel: 'LA',
+          semitoneOffset: 9, // A
+          bgColor: '#FF8C00', // Bright Orange
+          textColor: '#000000',
+          shapeName: 'Diamond',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,6 92,50 50,94 8,50" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+            </svg>`
+        },
+        {
+          id: 'C_HIGH',
+          label: 'C',
+          subLabel: 'HIGH DO',
+          semitoneOffset: 12, // High C (+1 octave)
+          bgColor: '#C77DFF', // Bright Violet
+          textColor: '#000000',
+          shapeName: 'Hexagon',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,6 90,28 90,72 50,94 10,72 10,28" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+            </svg>`
+        }
+      ];
+
+      /* =======================================================================
+         2. APPLICATION STATE
+         ======================================================================= */
+      const state = {
+        audioReady: false,
+        instrument: 'xylophone',
+        dwellSeconds: 1.0,       // 0.5s – 2.0s
+        keyCount: 5,             // 5 (default) or 6
+        baseOctave: 4,           // 3 (Low), 4 (Mid), 5 (High)
+        repeatWhileGazing: false,
+        showGazePointer: true,
+        volume: 1.0,             // 1.0 = 100% MAX BOOST
+        controlsHidden: false
+      };
+
+      // Active dwell tracking state
+      let activeDwell = {
+        keyId: null,
+        keyElement: null,
+        ringCircle: null,
+        riseEl: null,
+        startTime: 0,
+        rafId: null,
+        hasTriggered: false,
+        repeatTimeoutId: null
+      };
+
+      const RING_RADIUS = 54;
+      const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+      /* =======================================================================
+         3. MAXIMUM LOUDNESS WEB AUDIO API SYNTHESIZER
+            Chain: Voice -> Pre-Boost Gain -> Maximizer Compressor ->
+                   Brickwall Limiter -> Master Gain -> Destination
+         ======================================================================= */
+      let audioCtx = null;
+      let preBoostGain = null;
+      let masterCompressor = null;
+      let safetyLimiter = null;
+      let masterGain = null;
+
+      function initAudioEngine() {
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContextClass();
+
+            // Stage 1: Pre-Boost Gain pushes clean signal into the maximizer
+            preBoostGain = audioCtx.createGain();
+            preBoostGain.gain.value = 2.4;
+
+            // Stage 2: Maximizer DynamicsCompressor (low threshold, high ratio, fast attack)
+            masterCompressor = audioCtx.createDynamicsCompressor();
+            masterCompressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
+            masterCompressor.knee.setValueAtTime(6, audioCtx.currentTime);
+            masterCompressor.ratio.setValueAtTime(14, audioCtx.currentTime);
+            masterCompressor.attack.setValueAtTime(0.002, audioCtx.currentTime);
+            masterCompressor.release.setValueAtTime(0.12, audioCtx.currentTime);
+
+            // Stage 3: Safety Brickwall Limiter (prevents harsh digital clipping)
+            safetyLimiter = audioCtx.createDynamicsCompressor();
+            safetyLimiter.threshold.setValueAtTime(-1.5, audioCtx.currentTime);
+            safetyLimiter.knee.setValueAtTime(0, audioCtx.currentTime);
+            safetyLimiter.ratio.setValueAtTime(20, audioCtx.currentTime);
+            safetyLimiter.attack.setValueAtTime(0.001, audioCtx.currentTime);
+            safetyLimiter.release.setValueAtTime(0.05, audioCtx.currentTime);
+
+            // Stage 4: Master Output Gain (1.35 makeup boost at 100% slider)
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = state.volume * 1.35;
+
+            // Wire loudness chain
+            preBoostGain.connect(masterCompressor);
+            masterCompressor.connect(safetyLimiter);
+            safetyLimiter.connect(masterGain);
+            masterGain.connect(audioCtx.destination);
+          }
+
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          state.audioReady = true;
+        } catch (err) {
+          console.error('Audio initialization error:', err);
+        }
+      }
+
+      /**
+       * Convert base octave + semitone offset into frequency (Hz)
+       * C4 = MIDI 60 = 261.6256 Hz
+       */
+      function getFrequency(semitoneOffset) {
+        const midiNote = (state.baseOctave + 1) * 12 + semitoneOffset;
+        return 440 * Math.pow(2, (midiNote - 69) / 12);
+      }
+
+      /**
+       * Play a note using the currently selected synthesizer instrument
+       */
+      function playNote(semitoneOffset) {
+        if (!state.audioReady) {
+          initAudioEngine();
+        }
+        if (!audioCtx || audioCtx.state === 'suspended') {
+          if (audioCtx) audioCtx.resume();
+        }
+        if (!audioCtx || !preBoostGain) return;
+
+        const now = audioCtx.currentTime;
+        const freq = getFrequency(semitoneOffset);
+
+        switch (state.instrument) {
+          case 'xylophone':
+            synthXylophone(freq, now);
+            break;
+          case 'epiano':
+            synthElectricPiano(freq, now);
+            break;
+          case 'bells':
+            synthMagicBells(freq, now);
+            break;
+          case 'organ':
+            synthSuperOrgan(freq, now);
+            break;
+          case 'brass':
+            synthBrassHorn(freq, now);
+            break;
+          case 'steeldrum':
+            synthSteelDrum(freq, now);
+            break;
+          default:
+            synthXylophone(freq, now);
+        }
+      }
+
+      /* --- INSTRUMENT 1: XYLOPHONE / MARIMBA (Bright, Punchy Percussive) --- */
+      function synthXylophone(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(preBoostGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.15, now + 0.005);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+        // Fundamental wooden bar tone
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc1.connect(voiceGain);
+
+        // Bright 4th harmonic (classic xylophone bar resonance)
+        const osc2 = audioCtx.createOscillator();
+        const overtoneGain = audioCtx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 4, now);
+        overtoneGain.gain.setValueAtTime(0.45, now);
+        overtoneGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc2.connect(overtoneGain);
+        overtoneGain.connect(voiceGain);
+
+        // Crisp mallet strike transient
+        const oscClick = audioCtx.createOscillator();
+        const clickGain = audioCtx.createGain();
+        oscClick.type = 'square';
+        oscClick.frequency.setValueAtTime(freq * 2.5, now);
+        clickGain.gain.setValueAtTime(0.35, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+        oscClick.connect(clickGain);
+        clickGain.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        oscClick.start(now);
+        osc1.stop(now + 0.9);
+        osc2.stop(now + 0.25);
+        oscClick.stop(now + 0.05);
+      }
+
+      /* --- INSTRUMENT 2: ELECTRIC PIANO (Warm, Rich Harmonic Keys) --- */
+      function synthElectricPiano(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(preBoostGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.05, now + 0.012);
+        voiceGain.gain.exponentialRampToValueAtTime(0.35, now + 0.45);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+        // Warm fundamental + 2nd harmonic
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 2, now);
+        g2.gain.setValueAtTime(0.32, now);
+        g2.gain.exponentialRampToValueAtTime(0.05, now + 0.7);
+
+        // Bell-like Rhodes tine attack (3rd harmonic)
+        const osc3 = audioCtx.createOscillator();
+        const g3 = audioCtx.createGain();
+        osc3.type = 'sine';
+        osc3.frequency.setValueAtTime(freq * 3, now);
+        g3.gain.setValueAtTime(0.38, now);
+        g3.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+        osc1.connect(voiceGain);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+        osc3.connect(g3);
+        g3.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc3.start(now);
+        osc1.stop(now + 1.55);
+        osc2.stop(now + 1.55);
+        osc3.stop(now + 0.3);
+      }
+
+      /* --- INSTRUMENT 3: MAGIC BELLS / CHIMES (Shimmering Resonant Bells) --- */
+      function synthMagicBells(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(preBoostGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.0, now + 0.006);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
+
+        // Classic bright bell harmonic ratios
+        const partials = [
+          { ratio: 1.0,   amp: 0.75, dur: 1.85 },
+          { ratio: 2.0,   amp: 0.45, dur: 1.35 },
+          { ratio: 2.756, amp: 0.35, dur: 1.0 },
+          { ratio: 4.07,  amp: 0.22, dur: 0.65 }
+        ];
+
+        partials.forEach((p, idx) => {
+          const osc = audioCtx.createOscillator();
+          const pGain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq * p.ratio, now);
+          // Subtle shimmer detune on upper partials
+          if (idx > 0) osc.detune.setValueAtTime(idx * 4, now);
+
+          pGain.gain.setValueAtTime(p.amp, now);
+          pGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+
+          osc.connect(pGain);
+          pGain.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + p.dur + 0.05);
+        });
+      }
+
+      /* --- INSTRUMENT 4: SUPER SYNTH ORGAN (Loud, Bold, Sustained) --- */
+      function synthSuperOrgan(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(Math.min(freq * 6, 4800), now);
+
+        voiceGain.connect(filter);
+        filter.connect(preBoostGain);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.95, now + 0.015);
+        voiceGain.gain.setValueAtTime(0.9, now + 0.85);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+
+        // Drawbar organ harmonics
+        const drawbars = [
+          { mult: 0.5, type: 'sine',     gain: 0.35 },
+          { mult: 1.0, type: 'sawtooth', gain: 0.45 },
+          { mult: 2.0, type: 'square',   gain: 0.28 },
+          { mult: 3.0, type: 'sine',     gain: 0.25 }
+        ];
+
+        drawbars.forEach((d) => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = d.type;
+          osc.frequency.setValueAtTime(freq * d.mult, now);
+          g.gain.setValueAtTime(d.gain, now);
+          osc.connect(g);
+          g.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + 1.3);
+        });
+      }
+
+      /* --- INSTRUMENT 5: FUN BRASS HORN (Punchy, Bright Brassy Tone) --- */
+      function synthBrassHorn(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.Q.setValueAtTime(3.2, now);
+
+        // Signature brass filter swell
+        filter.frequency.setValueAtTime(freq * 1.2, now);
+        filter.frequency.exponentialRampToValueAtTime(Math.min(freq * 7.5, 6000), now + 0.09);
+        filter.frequency.exponentialRampToValueAtTime(freq * 3.0, now + 0.85);
+
+        voiceGain.connect(filter);
+        filter.connect(preBoostGain);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.1, now + 0.045);
+        voiceGain.gain.setValueAtTime(0.95, now + 0.65);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+
+        // Two slightly detuned sawtooth oscillators for bold horn section punch
+        [-6, 6].forEach((detuneCents) => {
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.detune.setValueAtTime(detuneCents, now);
+          osc.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + 1.1);
+        });
+      }
+
+      /* --- INSTRUMENT 6: STEEL DRUM (Bright, Joyful Caribbean Steel Pan) --- */
+      function synthSteelDrum(freq, now) {
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(preBoostGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.1, now + 0.008);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+
+        // Fundamental with subtle upward metallic pitch-bounce on attack
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq * 0.985, now);
+        osc1.frequency.exponentialRampToValueAtTime(freq, now + 0.04);
+        osc1.connect(voiceGain);
+
+        // Bright octave overtone (steel pan tuned 2nd harmonic)
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 2.0, now);
+        g2.gain.setValueAtTime(0.55, now);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+
+        // Shimmering 3rd harmonic metallic ping
+        const osc3 = audioCtx.createOscillator();
+        const g3 = audioCtx.createGain();
+        osc3.type = 'sine';
+        osc3.frequency.setValueAtTime(freq * 3.01, now);
+        g3.gain.setValueAtTime(0.28, now);
+        g3.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc3.connect(g3);
+        g3.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc3.start(now);
+        osc1.stop(now + 1.15);
+        osc2.stop(now + 0.8);
+        osc3.stop(now + 0.38);
+      }
+
+      /* =======================================================================
+         4. KEYBOARD RENDERING & VISUAL FEEDBACK
+         ======================================================================= */
+      const keyboardContainer = document.getElementById('keyboard-container');
+
+      function renderKeyboard() {
+        cancelActiveDwell();
+        keyboardContainer.innerHTML = '';
+
+        const keysToRender = PENTATONIC_KEYS.slice(0, state.keyCount);
+
+        keysToRender.forEach((keyDef) => {
+          const keyEl = document.createElement('button');
+          keyEl.type = 'button';
+          keyEl.className = 'piano-key';
+          keyEl.dataset.keyId = keyDef.id;
+          keyEl.dataset.semitone = keyDef.semitoneOffset;
+          keyEl.style.backgroundColor = keyDef.bgColor;
+          keyEl.style.color = keyDef.textColor;
+          keyEl.setAttribute('aria-label', `Note ${keyDef.label} ${keyDef.subLabel}, ${keyDef.shapeName}`);
+
+          keyEl.innerHTML = `
+            <div class="dwell-rise"></div>
+            <div class="play-flash"></div>
+            <div class="pulse-ring"></div>
+
+            <!-- Large Distinct Geometric Shape Icon -->
+            <div class="key-shape-wrap">
+              ${keyDef.shapeSvg}
+            </div>
+
+            <!-- Huge Central High-Contrast Circular SVG Dwell Progress Ring -->
+            <div class="dwell-ring-container">
+              <svg viewBox="0 0 128 128" class="w-full h-full -rotate-90">
+                <circle cx="64" cy="64" r="${RING_RADIUS}"
+                        fill="rgba(0, 0, 0, 0.52)"
+                        stroke="rgba(255, 255, 255, 0.35)"
+                        stroke-width="14"></circle>
+                <circle class="dwell-progress-circle"
+                        cx="64" cy="64" r="${RING_RADIUS}"
+                        fill="none"
+                        stroke="#FFFFFF"
+                        stroke-width="14"
+                        stroke-linecap="round"
+                        stroke-dasharray="${RING_CIRCUMFERENCE}"
+                        stroke-dashoffset="${RING_CIRCUMFERENCE}"></circle>
+              </svg>
+            </div>
+
+            <!-- Massive Bold Note Letter & Solfege Label -->
+            <div class="flex flex-col items-center gap-1 pointer-events-none">
+              <span class="key-note-label">${keyDef.label}</span>
+              <span class="key-sub-label">${keyDef.subLabel}</span>
+            </div>
+          `;
+
+          // Eye-Tracker & Mouse Hover Events (Dwell Activation)
+          keyEl.addEventListener('pointerenter', (e) => {
+            // Only start dwell for mouse/pen/eye-tracker pointer (not brief touch taps)
+            if (e.pointerType === 'touch') return;
+            startDwell(keyEl, keyDef);
+          });
+
+          keyEl.addEventListener('pointerleave', () => {
+            if (activeDwell.keyElement === keyEl) {
+              cancelActiveDwell();
+            }
+          });
+
+          // Direct Click / Touch Tap plays immediately for teacher demos or touch users
+          keyEl.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            triggerKeyNote(keyEl, keyDef);
+
+            // Prevent immediate double-trigger from dwell right after a manual click
+            if (activeDwell.keyElement === keyEl) {
+              activeDwell.hasTriggered = true;
+              resetDwellVisuals(activeDwell.ringCircle, activeDwell.riseEl);
+              if (activeDwell.rafId) {
+                cancelAnimationFrame(activeDwell.rafId);
+                activeDwell.rafId = null;
+              }
+            }
+          });
+
+          keyboardContainer.appendChild(keyEl);
+        });
+      }
+
+      /**
+       * Trigger the note sound + huge rewarding visual feedback (flash, pulse ring, bounce)
+       */
+      function triggerKeyNote(keyEl, keyDef) {
+        playNote(keyDef.semitoneOffset);
+
+        // Retrigger CSS animations cleanly
+        keyEl.classList.remove('playing', 'flashing', 'pulsing');
+        // Force synchronous reflow so animation restarts reliably on repeat triggers
+        void keyEl.offsetWidth;
+        keyEl.classList.add('playing', 'flashing', 'pulsing');
+
+        setTimeout(() => {
+          keyEl.classList.remove('playing', 'flashing', 'pulsing');
+        }, 560);
+      }
+
+      /* =======================================================================
+         5. EYE-GAZE DWELL ENGINE (HIGH-PRECISION requestAnimationFrame)
+         ======================================================================= */
+      function resetDwellVisuals(ringCircle, riseEl) {
+        if (ringCircle) {
+          ringCircle.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+        }
+        if (riseEl) {
+          riseEl.style.height = '0%';
+        }
+      }
+
+      function cancelActiveDwell() {
+        if (activeDwell.rafId) {
+          cancelAnimationFrame(activeDwell.rafId);
+        }
+        if (activeDwell.repeatTimeoutId) {
+          clearTimeout(activeDwell.repeatTimeoutId);
+        }
+        if (activeDwell.keyElement) {
+          activeDwell.keyElement.classList.remove('gazing');
+        }
+        resetDwellVisuals(activeDwell.ringCircle, activeDwell.riseEl);
+
+        activeDwell = {
+          keyId: null,
+          keyElement: null,
+          ringCircle: null,
+          riseEl: null,
+          startTime: 0,
+          rafId: null,
+          hasTriggered: false,
+          repeatTimeoutId: null
+        };
+      }
+
+      function startDwell(keyEl, keyDef) {
+        // Don't start dwell while welcome overlay is still open
+        if (!state.audioReady) return;
+
+        cancelActiveDwell();
+
+        const ringCircle = keyEl.querySelector('.dwell-progress-circle');
+        const riseEl = keyEl.querySelector('.dwell-rise');
+
+        keyEl.classList.add('gazing');
+
+        activeDwell = {
+          keyId: keyDef.id,
+          keyElement: keyEl,
+          ringCircle,
+          riseEl,
+          startTime: performance.now(),
+          rafId: null,
+          hasTriggered: false,
+          repeatTimeoutId: null
+        };
+
+        runDwellLoop(keyEl, keyDef);
+      }
+
+      function runDwellLoop(keyEl, keyDef) {
+        function step(now) {
+          if (activeDwell.keyElement !== keyEl || activeDwell.hasTriggered) return;
+
+          const durationMs = state.dwellSeconds * 1000;
+          const elapsed = now - activeDwell.startTime;
+          const progress = Math.min(elapsed / durationMs, 1);
+
+          // Update SVG progress ring & rising highlight fill
+          if (activeDwell.ringCircle) {
+            const offset = RING_CIRCUMFERENCE * (1 - progress);
+            activeDwell.ringCircle.style.strokeDashoffset = String(offset);
+          }
+          if (activeDwell.riseEl) {
+            activeDwell.riseEl.style.height = `${(progress * 100).toFixed(1)}%`;
+          }
+
+          if (progress >= 1) {
+            activeDwell.hasTriggered = true;
+            triggerKeyNote(keyEl, keyDef);
+
+            if (state.repeatWhileGazing) {
+              // Brief pause to let the visual burst shine, then begin next dwell cycle
+              activeDwell.repeatTimeoutId = setTimeout(() => {
+                if (activeDwell.keyElement === keyEl) {
+                  activeDwell.hasTriggered = false;
+                  activeDwell.startTime = performance.now();
+                  resetDwellVisuals(activeDwell.ringCircle, activeDwell.riseEl);
+                  runDwellLoop(keyEl, keyDef);
+                }
+              }, 220);
+            } else {
+              // Keep border highlighted gently, hide ring progress until student looks away
+              setTimeout(() => {
+                if (activeDwell.keyElement === keyEl && activeDwell.hasTriggered) {
+                  resetDwellVisuals(activeDwell.ringCircle, activeDwell.riseEl);
+                }
+              }, 200);
+            }
+            return;
+          }
+
+          activeDwell.rafId = requestAnimationFrame(step);
+        }
+
+        activeDwell.rafId = requestAnimationFrame(step);
+      }
+
+      /* =======================================================================
+         6. LARGE HIGH-CONTRAST GAZE POINTER TRACKING
+         ======================================================================= */
+      const gazePointer = document.getElementById('gaze-pointer');
+
+      function updateGazePointerVisibility() {
+        if (state.showGazePointer && state.audioReady) {
+          gazePointer.classList.add('active');
+        } else {
+          gazePointer.classList.remove('active');
+        }
+      }
+
+      window.addEventListener('pointermove', (e) => {
+        if (!state.showGazePointer || !state.audioReady) return;
+        if (e.pointerType === 'touch') return;
+        gazePointer.style.left = `${e.clientX}px`;
+        gazePointer.style.top = `${e.clientY}px`;
+      }, { passive: true });
+
+      /* =======================================================================
+         7. TEACHER CONTROL BAR EVENTS (STRICTLY CLICK/TAP ONLY)
+         ======================================================================= */
+      const startOverlay = document.getElementById('start-overlay');
+      const startMusicBtn = document.getElementById('start-music-btn');
+      const teacherBar = document.getElementById('teacher-bar');
+      const hideControlsBtn = document.getElementById('hide-controls-btn');
+      const unlockControlsBtn = document.getElementById('unlock-controls-btn');
+
+      const instrumentSelect = document.getElementById('instrument-select');
+      const dwellSlider = document.getElementById('dwell-slider');
+      const dwellReadout = document.getElementById('dwell-readout');
+      const volumeSlider = document.getElementById('volume-slider');
+      const volumeReadout = document.getElementById('volume-readout');
+      const keysCountBtn = document.getElementById('keys-count-btn');
+      const keysCountLabel = document.getElementById('keys-count-label');
+      const repeatToggleBtn = document.getElementById('repeat-toggle-btn');
+      const repeatLabel = document.getElementById('repeat-label');
+      const cursorToggleBtn = document.getElementById('cursor-toggle-btn');
+      const cursorLabel = document.getElementById('cursor-label');
+      const octaveBtns = document.querySelectorAll('.octave-btn');
+
+      // Unlock Web Audio API on Start button click
+      startMusicBtn.addEventListener('click', () => {
+        initAudioEngine();
+        startOverlay.style.display = 'none';
+        updateGazePointerVisibility();
+        // Play a gentle welcoming C-G chord flourish so teacher knows audio is active & loud
+        playNote(0);
+        setTimeout(() => playNote(7), 130);
+      });
+
+      // Instrument selector
+      instrumentSelect.addEventListener('change', (e) => {
+        state.instrument = e.target.value;
+        // Quick preview note for teacher
+        playNote(0);
+      });
+
+      // Dwell time slider (0.5s – 2.0s in 0.1s increments)
+      dwellSlider.addEventListener('input', (e) => {
+        state.dwellSeconds = parseFloat(e.target.value);
+        dwellReadout.textContent = `${state.dwellSeconds.toFixed(1)}s`;
+      });
+
+      // Volume slider (0% – 100% MAX BOOST)
+      volumeSlider.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        state.volume = pct / 100;
+        volumeReadout.textContent = pct === 100 ? 'MAX' : `${pct}%`;
+        if (masterGain && audioCtx) {
+          masterGain.gain.setTargetAtTime(state.volume * 1.35, audioCtx.currentTime, 0.02);
+        }
+      });
+
+      // 5-Key / 6-Key toggle
+      keysCountBtn.addEventListener('click', () => {
+        state.keyCount = state.keyCount === 5 ? 6 : 5;
+        keysCountLabel.textContent = state.keyCount === 5 ? '5 Keys' : '6 Keys';
+        renderKeyboard();
+      });
+
+      // Octave selector (Low = 3, Mid = 4, High = 5)
+      octaveBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.baseOctave = parseInt(btn.dataset.octave, 10);
+          octaveBtns.forEach((b) => {
+            if (b === btn) {
+              b.classList.add('bg-[#FFE600]', 'text-black');
+              b.classList.remove('text-gray-300', 'hover:text-white');
+            } else {
+              b.classList.remove('bg-[#FFE600]', 'text-black');
+              b.classList.add('text-gray-300', 'hover:text-white');
+            }
+          });
+          playNote(0);
+        });
+      });
+
+      // Repeat While Gazing toggle
+      repeatToggleBtn.addEventListener('click', () => {
+        state.repeatWhileGazing = !state.repeatWhileGazing;
+        repeatLabel.textContent = state.repeatWhileGazing ? 'ON' : 'OFF';
+        repeatLabel.className = state.repeatWhileGazing ? 'text-[#39FF14]' : 'text-gray-400';
+      });
+
+      // Large High-Contrast Gaze Ring toggle
+      cursorToggleBtn.addEventListener('click', () => {
+        state.showGazePointer = !state.showGazePointer;
+        cursorLabel.textContent = state.showGazePointer ? 'ON' : 'OFF';
+        cursorLabel.className = state.showGazePointer ? 'text-[#39FF14]' : 'text-gray-400';
+        updateGazePointerVisibility();
+      });
+
+      // Lock / Hide Teacher Controls for 100% distraction-free student mode
+      hideControlsBtn.addEventListener('click', () => {
+        state.controlsHidden = true;
+        teacherBar.classList.add('hidden');
+        unlockControlsBtn.classList.remove('hidden');
+      });
+
+      unlockControlsBtn.addEventListener('click', () => {
+        state.controlsHidden = false;
+        teacherBar.classList.remove('hidden');
+        unlockControlsBtn.classList.add('hidden');
+      });
+
+      // Ensure gaze leaving the window cleanly cancels any active dwell
+      window.addEventListener('blur', cancelActiveDwell);
+      document.addEventListener('mouseleave', cancelActiveDwell);
+
+      // Initial render
+      renderKeyboard();
+    })();
+  </script>
+</body>
+</html>
