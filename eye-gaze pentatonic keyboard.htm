@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Eye-Gaze Pentatonic Phrase Board</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =========================================================================
+       CORE ACCESSIBILITY & ZERO-SCROLL FULL-SCREEN VIEWPORT
+       Pure pitch-black (#000000) background for maximum figure-ground separation
+       ========================================================================= */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    /* =========================================================================
+       PADS GRID CONTAINER (WIDE 24px+ PURE BLACK GAPS TO PREVENT MIS-TRIGGERS)
+       ========================================================================= */
+    #pads-container {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(24px, 2.8vh, 36px);
+      padding: clamp(16px, 2.2vh, 26px) clamp(18px, 2.4vw, 32px);
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
+      background-color: #000000;
+    }
+
+    .pads-row {
+      display: flex;
+      flex-direction: row;
+      gap: clamp(24px, 2.6vw, 36px);
+      flex: 1 1 0%;
+      min-height: 0;
+      width: 100%;
+    }
+
+    /* =========================================================================
+       PHRASE PAD STYLING & HIGH-CONTRAST INTERACTION STATES
+       ========================================================================= */
+    .phrase-pad {
+      position: relative;
+      flex: 1 1 0%;
+      min-width: 0;
+      min-height: 0;
+      border-radius: 28px;
+      border: 6px solid rgba(255, 255, 255, 0.22);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(12px, 2vh, 24px) clamp(12px, 1.8vw, 24px);
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 0.12s ease,
+                  box-shadow 0.12s ease;
+      will-change: transform, box-shadow;
+    }
+
+    /* Active Eye-Gaze Hover State: Thick glowing pure-white outer focus border */
+    .phrase-pad.gazing {
+      border-color: #ffffff;
+      box-shadow:
+        0 0 0 7px #ffffff,
+        0 0 40px 10px rgba(255, 255, 255, 0.92),
+        inset 0 0 32px rgba(255, 255, 255, 0.42);
+      transform: scale(1.015);
+      z-index: 10;
+    }
+
+    /* Active Phrase Playing State: Strobe/Pulse Border & Slight Elevation */
+    @keyframes padStrobePulse {
+      0%, 100% {
+        box-shadow:
+          0 0 0 8px #ffffff,
+          0 0 46px 12px rgba(255, 255, 255, 0.98),
+          inset 0 0 36px rgba(255, 255, 255, 0.5);
+        border-color: #ffffff;
+      }
+      50% {
+        box-shadow:
+          0 0 0 4px #ffe600,
+          0 0 24px 4px rgba(255, 230, 0, 0.8),
+          inset 0 0 14px rgba(255, 255, 255, 0.2);
+        border-color: #000000;
+      }
+    }
+
+    .phrase-pad.phrase-active {
+      animation: padStrobePulse 0.48s infinite ease-in-out;
+      transform: scale(1.02);
+      z-index: 12;
+    }
+
+    /* Trigger Burst Flash */
+    .play-flash {
+      position: absolute;
+      inset: 0;
+      background-color: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    @keyframes flashBurst {
+      0%   { opacity: 0.9; }
+      100% { opacity: 0; }
+    }
+
+    .phrase-pad.flashing .play-flash {
+      animation: flashBurst 0.45s ease-out forwards;
+    }
+
+    /* Rising Translucent Overlay Fill During Dwell */
+    .dwell-rise {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 0%;
+      background: linear-gradient(to top, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.18));
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Centered High-Contrast SVG Circular Progress Ring */
+    .dwell-ring-container {
+      position: absolute;
+      top: 46%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.85);
+      width: clamp(112px, 13vw, 178px);
+      height: clamp(112px, 13vw, 178px);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.12s ease, transform 0.15s ease;
+      z-index: 18;
+      filter: drop-shadow(0 0 14px rgba(0, 0, 0, 0.9));
+    }
+
+    .phrase-pad.gazing .dwell-ring-container {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* Pad Geometric Shape Icon */
+    .pad-icon-wrap {
+      position: relative;
+      z-index: 5;
+      width: clamp(48px, 6.2vh, 84px);
+      height: clamp(48px, 6.2vh, 84px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      pointer-events: none;
+    }
+
+    /* Pad Title & Melodic Contour Badge */
+    .pad-title {
+      position: relative;
+      z-index: 5;
+      font-size: clamp(1.35rem, 2.7vw, 2.75rem);
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .pad-contour-badge {
+      position: relative;
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 12px;
+      border-radius: 9999px;
+      font-size: clamp(0.75rem, 1.25vw, 1.15rem);
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    /* =========================================================================
+       VISUAL "NOTE STEP STRIP" (PITCH-CONTOUR LED VISUALIZER)
+       ========================================================================= */
+    .note-strip-box {
+      position: relative;
+      z-index: 6;
+      width: 100%;
+      max-width: 96%;
+      height: clamp(58px, 9.5vh, 102px);
+      background-color: rgba(0, 0, 0, 0.78);
+      border: 3px solid rgba(255, 255, 255, 0.45);
+      border-radius: 18px;
+      padding: 8px 10px 6px 10px;
+      display: flex;
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: space-around;
+      gap: 6px;
+      pointer-events: none;
+      flex-shrink: 0;
+    }
+
+    .pitch-step-col {
+      flex: 1 1 0%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      position: relative;
+    }
+
+    /* Vertical pitch bar whose height reflects low-to-high pitch contour */
+    .pitch-stem {
+      width: clamp(12px, 1.8vw, 22px);
+      border-radius: 9999px;
+      background-color: rgba(255, 255, 255, 0.24);
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      position: relative;
+      transition: background-color 0.08s ease, box-shadow 0.08s ease;
+    }
+
+    /* Circular LED sitting at the exact pitch height of the note */
+    .pitch-led {
+      width: clamp(22px, 2.7vw, 34px);
+      height: clamp(22px, 2.7vw, 34px);
+      margin-top: -6px;
+      border-radius: 9999px;
+      background-color: #1f1f1f;
+      border: 3px solid #ffffff;
+      color: #ffffff;
+      font-size: clamp(0.65rem, 0.95vw, 0.9rem);
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: transform 0.09s cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 0.08s ease,
+                  color 0.08s ease,
+                  box-shadow 0.08s ease;
+    }
+
+    /* Synchronized Lit-Up LED State as Note Plays */
+    .pitch-step-col.lit .pitch-stem {
+      background-color: #ffffff;
+      border-color: #ffffff;
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.9);
+    }
+
+    .pitch-step-col.lit .pitch-led {
+      background-color: #ffe600;
+      border-color: #ffffff;
+      color: #000000;
+      transform: scale(1.36);
+      box-shadow:
+        0 0 0 3px #ffffff,
+        0 0 22px 6px rgba(255, 230, 0, 1);
+      z-index: 10;
+    }
+
+    /* =========================================================================
+       LARGE HIGH-CONTRAST EYE-GAZE POINTER RING (DEFAULT ON)
+       ========================================================================= */
+    #gaze-pointer {
+      position: fixed;
+      top: -200px;
+      left: -200px;
+      width: 72px;
+      height: 72px;
+      margin-left: -36px;
+      margin-top: -36px;
+      border-radius: 9999px;
+      border: 6px solid #ffffff;
+      box-shadow:
+        0 0 0 4px #000000,
+        0 0 26px 8px rgba(255, 255, 255, 0.95);
+      pointer-events: none;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #gaze-pointer::after {
+      content: '';
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+    }
+
+    #gaze-pointer.active {
+      display: flex;
+    }
+
+    /* =========================================================================
+       TEACHER CONTROL BAR CUSTOM HIGH-CONTRAST SLIDER
+       ========================================================================= */
+    input[type="range"].teacher-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 10px;
+      border-radius: 9999px;
+      background: #333333;
+      outline: none;
+      border: 1px solid #666666;
+    }
+
+    input[type="range"].teacher-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #ffffff;
+    }
+
+    input[type="range"].teacher-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #ffe600;
+      border: 3px solid #000000;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #ffffff;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-black text-white overflow-hidden">
+
+  <!-- =========================================================================
+       LARGE HIGH-CONTRAST EYE-GAZE RING CURSOR (FOLLOWS EYE TRACKER / POINTER)
+       ========================================================================= -->
+  <div id="gaze-pointer" aria-hidden="true"></div>
+
+  <!-- =========================================================================
+       WELCOME / AUDIO UNLOCK OVERLAY (HUGE WCAG AAA START TARGET)
+       ========================================================================= -->
+  <div id="start-overlay"
+       class="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center"
+       role="dialog"
+       aria-modal="true"
+       aria-label="Start Pentatonic Phrase Board">
+    <div class="max-w-3xl w-full flex flex-col items-center gap-6">
+      <div class="flex items-center justify-center gap-4">
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FFE600]"></span>
+        <span class="inline-block w-8 h-8 rounded-lg bg-[#00F0FF]"></span>
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FF2E93]"></span>
+        <span class="inline-block w-8 h-8 rounded-lg bg-[#39FF14]"></span>
+        <span class="inline-block w-8 h-8 rounded-full bg-[#FF8C00]"></span>
+        <span class="inline-block w-8 h-8 rounded-lg bg-[#C77DFF]"></span>
+      </div>
+
+      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white">
+        PENTATONIC PHRASE BOARD
+      </h1>
+
+      <p class="text-lg sm:text-2xl font-bold text-gray-200 max-w-2xl">
+        Eye-gaze accessible music phrases with synchronized pitch-contour LEDs, 0.5s–2.0s dwell timer, and MAX-loudness instruments.
+      </p>
+
+      <button id="start-music-btn"
+              type="button"
+              class="mt-2 w-full max-w-2xl py-8 sm:py-10 px-8 rounded-3xl bg-[#FFE600] text-black text-3xl sm:text-5xl font-black tracking-wide border-8 border-white shadow-[0_0_50px_rgba(255,230,0,0.65)] hover:scale-[1.03] active:scale-[0.98] transition-transform cursor-pointer">
+        TAP OR CLICK TO START
+      </button>
+
+      <p class="text-sm sm:text-base text-gray-400 font-semibold">
+        Teacher Tip: Every control in the top bar is click-only so students cannot accidentally change settings with eye gaze.
+      </p>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       STUDENT-SAFE TEACHER CONTROL BAR (STRICTLY CLICK/TAP ONLY)
+       ========================================================================= -->
+  <header id="teacher-bar"
+          class="w-full bg-[#111111] border-b-2 border-[#333333] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 z-30 shrink-0"
+          aria-label="Teacher Controls">
+
+    <!-- Group 1: Dwell Time Slider (0.5s – 2.0s) -->
+    <div class="flex items-center gap-2 bg-[#1e1e1e] px-2.5 py-1.5 rounded-xl border border-[#444444]">
+      <label for="dwell-slider" class="text-xs font-extrabold uppercase tracking-wider text-[#39FF14]">Dwell</label>
+      <input id="dwell-slider"
+             type="range"
+             min="0.5"
+             max="2.0"
+             step="0.1"
+             value="1.0"
+             class="teacher-slider w-20 sm:w-28" />
+      <span id="dwell-readout" class="text-sm sm:text-base font-black text-white min-w-[2.9rem] text-right tabular-nums">1.0s</span>
+    </div>
+
+    <!-- Group 2: Instrument Selector (6 Voices) -->
+    <div class="flex items-center gap-1.5 bg-[#1e1e1e] px-2.5 py-1.5 rounded-xl border border-[#444444]">
+      <label for="instrument-select" class="text-xs font-extrabold uppercase tracking-wider text-[#FFE600]">Voice</label>
+      <select id="instrument-select"
+              class="bg-black text-white text-xs sm:text-sm font-bold rounded-lg px-2 py-1 border border-gray-500 focus:outline-none focus:border-yellow-400 cursor-pointer">
+        <option value="xylophone">1. Xylophone / Marimba</option>
+        <option value="epiano">2. Electric Piano</option>
+        <option value="bells">3. Magic Bells / Chimes</option>
+        <option value="organ">4. Super Synth Organ</option>
+        <option value="brass">5. Brass Fanfare Horn</option>
+        <option value="steeldrum">6. Steel Drum</option>
+      </select>
+    </div>
+
+    <!-- Group 3: Phrase Speed Selector (Slow / Normal / Fast) -->
+    <div class="flex items-center bg-[#1e1e1e] p-1 rounded-xl border border-[#444444]" role="group" aria-label="Phrase Speed">
+      <span class="text-xs font-extrabold uppercase tracking-wider text-gray-300 px-1.5">Speed</span>
+      <button type="button" data-speed="slow" class="speed-btn px-2 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">Slow</button>
+      <button type="button" data-speed="normal" class="speed-btn px-2 py-1 rounded-lg text-xs font-extrabold cursor-pointer bg-[#00F0FF] text-black">Normal</button>
+      <button type="button" data-speed="fast" class="speed-btn px-2 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">Fast</button>
+    </div>
+
+    <!-- Group 4: Pad Count Selector (4 / 5 / 6 Pads) -->
+    <div class="flex items-center bg-[#1e1e1e] p-1 rounded-xl border border-[#444444]" role="group" aria-label="Pad Count">
+      <span class="text-xs font-extrabold uppercase tracking-wider text-gray-300 px-1.5">Pads</span>
+      <button type="button" data-pads="4" class="pads-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">4</button>
+      <button type="button" data-pads="5" class="pads-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">5</button>
+      <button type="button" data-pads="6" class="pads-btn px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer bg-[#39FF14] text-black">6</button>
+    </div>
+
+    <!-- Group 5: Volume Selector (MAX / High / Med) + Test Audio -->
+    <div class="flex items-center gap-1.5 bg-[#1e1e1e] p-1 rounded-xl border border-[#444444]" role="group" aria-label="Volume Level">
+      <span class="text-xs font-extrabold uppercase tracking-wider text-[#FF8C00] px-1">Vol</span>
+      <button type="button" data-vol="1.0" class="vol-btn px-2 py-1 rounded-lg text-xs font-black cursor-pointer bg-[#FF8C00] text-black">MAX</button>
+      <button type="button" data-vol="0.75" class="vol-btn px-2 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">High</button>
+      <button type="button" data-vol="0.5" class="vol-btn px-2 py-1 rounded-lg text-xs font-extrabold cursor-pointer text-gray-300 hover:text-white">Med</button>
+      <button id="test-audio-btn"
+              type="button"
+              class="ml-1 px-2.5 py-1 rounded-lg bg-[#FFE600] hover:bg-yellow-300 text-black text-xs font-black cursor-pointer transition-transform active:scale-95"
+              title="Unlock audio and play a loud confirmation test phrase">
+        🔊 Test
+      </button>
+    </div>
+
+    <!-- Group 6: Gaze Ring Toggle, Repeat-Gaze Toggle, Lock/Hide Controls -->
+    <div class="flex items-center gap-2">
+      <button id="cursor-toggle-btn"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl bg-[#1e1e1e] hover:bg-[#2c2c2c] border border-[#555555] text-xs font-extrabold text-white cursor-pointer"
+              title="Show large high-contrast neon ring following the eye tracker">
+        Gaze Ring: <span id="cursor-label" class="text-[#39FF14]">ON</span>
+      </button>
+
+      <button id="repeat-toggle-btn"
+              type="button"
+              class="px-2.5 py-1.5 rounded-xl bg-[#1e1e1e] hover:bg-[#2c2c2c] border border-[#555555] text-xs font-extrabold text-white cursor-pointer"
+              title="When ON, restarts dwell automatically after phrase finishes if student keeps gazing">
+        Repeat-Gaze: <span id="repeat-label" class="text-gray-400">OFF</span>
+      </button>
+
+      <button id="hide-controls-btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-[#FF2E93] hover:bg-[#ff4ba3] text-white text-xs font-black border-2 border-white cursor-pointer transition-transform active:scale-95"
+              title="Hide teacher bar for a 100% distraction-free student screen">
+        🔒 Lock / Hide Controls
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       SUBTLE CORNER TEACHER UNLOCK PILL (CLICK/TAP ONLY — NEVER EYE-GAZE)
+       ========================================================================= -->
+  <button id="unlock-controls-btn"
+          type="button"
+          class="hidden fixed top-2 right-2 z-40 px-3 py-1.5 rounded-xl bg-[#1a1a1a]/90 hover:bg-[#333333] text-gray-200 hover:text-white text-xs font-extrabold border-2 border-gray-500 cursor-pointer shadow-lg"
+          title="Click or tap to restore Teacher Controls">
+    🔓 Teacher Unlock
+  </button>
+
+  <!-- =========================================================================
+       MAIN FULL-SCREEN PENTATONIC PHRASE BOARD CONTAINER
+       ========================================================================= -->
+  <main id="pads-container" aria-label="Pentatonic Music Phrase Board">
+    <!-- Rows & Phrase Pads rendered dynamically -->
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =======================================================================
+         1. PENTATONIC NOTE FREQUENCIES & PITCH CONTOUR LEVELS
+            C4 = Level 0 (Lowest) up to C5 = Level 5 (Highest)
+         ======================================================================= */
+      const PITCH_MAP = {
+        C4: { label: 'C', freq: 261.6256, level: 0, heightPct: 24 },
+        D4: { label: 'D', freq: 293.6648, level: 1, heightPct: 38 },
+        E4: { label: 'E', freq: 329.6276, level: 2, heightPct: 52 },
+        G4: { label: 'G', freq: 391.9954, level: 3, heightPct: 68 },
+        A4: { label: 'A', freq: 440.0000, level: 4, heightPct: 83 },
+        C5: { label: 'C', freq: 523.2511, level: 5, heightPct: 98 }
+      };
+
+      /* =======================================================================
+         2. SIX UNIQUE PENTATONIC MUSIC PHRASE PADS (WCAG AAA HIGH CONTRAST)
+         ======================================================================= */
+      const PHRASE_PADS = [
+        {
+          id: 'sunny-climb',
+          title: 'SUNNY CLIMB',
+          contourLabel: '↗ RISING',
+          bgColor: '#FFE600', // Vivid Yellow
+          textColor: '#000000',
+          badgeBg: 'rgba(0, 0, 0, 0.14)',
+          shapeName: 'Circle',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <circle cx="50" cy="50" r="42" fill="currentColor" />
+            </svg>`,
+          // Ascending Pentatonic Phrase (C4 -> D4 -> E4 -> G4 -> A4)
+          notes: [
+            { note: 'C4', beats: 1.0 },
+            { note: 'D4', beats: 1.0 },
+            { note: 'E4', beats: 1.0 },
+            { note: 'G4', beats: 1.0 },
+            { note: 'A4', beats: 1.65 }
+          ]
+        },
+        {
+          id: 'ocean-wave',
+          title: 'OCEAN WAVE',
+          contourLabel: '〜 WAVE',
+          bgColor: '#00F0FF', // Electric Cyan
+          textColor: '#000000',
+          badgeBg: 'rgba(0, 0, 0, 0.14)',
+          shapeName: 'Triangle',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,8 94,88 6,88" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round" />
+            </svg>`,
+          // Wave Contour Phrase (G4 -> A4 -> C5 -> A4 -> G4)
+          notes: [
+            { note: 'G4', beats: 1.05 },
+            { note: 'A4', beats: 1.05 },
+            { note: 'C5', beats: 1.35 },
+            { note: 'A4', beats: 1.05 },
+            { note: 'G4', beats: 1.55 }
+          ]
+        },
+        {
+          id: 'happy-bounce',
+          title: 'HAPPY BOUNCE',
+          contourLabel: '⚡ BOUNCE',
+          bgColor: '#FF2E93', // Hot Magenta/Pink
+          textColor: '#FFFFFF',
+          badgeBg: 'rgba(0, 0, 0, 0.34)',
+          shapeName: 'Square',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <rect x="12" y="12" width="76" height="76" rx="12" fill="currentColor" />
+            </svg>`,
+          // Playful Skip/Arpeggio Phrase (C4 -> E4 -> G4 -> E4 -> C5)
+          notes: [
+            { note: 'C4', beats: 0.85 },
+            { note: 'E4', beats: 0.85 },
+            { note: 'G4', beats: 1.0 },
+            { note: 'E4', beats: 0.85 },
+            { note: 'C5', beats: 1.65 }
+          ]
+        },
+        {
+          id: 'star-cascade',
+          title: 'STAR CASCADE',
+          contourLabel: '↘ CASCADE',
+          bgColor: '#39FF14', // Neon Green
+          textColor: '#000000',
+          badgeBg: 'rgba(0, 0, 0, 0.14)',
+          shapeName: '5-Point Star',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,5 63,36 96,39 71,60 79,93 50,75 21,93 29,60 4,39 37,36" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+            </svg>`,
+          // Descending Sparkle Phrase (C5 -> A4 -> G4 -> E4 -> D4 -> C4)
+          notes: [
+            { note: 'C5', beats: 0.9 },
+            { note: 'A4', beats: 0.9 },
+            { note: 'G4', beats: 0.9 },
+            { note: 'E4', beats: 0.9 },
+            { note: 'D4', beats: 0.9 },
+            { note: 'C4', beats: 1.65 }
+          ]
+        },
+        {
+          id: 'fanfare-call',
+          title: 'FANFARE CALL',
+          contourLabel: '★ FANFARE',
+          bgColor: '#FF8C00', // Bright Orange
+          textColor: '#000000',
+          badgeBg: 'rgba(0, 0, 0, 0.14)',
+          shapeName: 'Diamond',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,6 92,50 50,94 8,50" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round" />
+            </svg>`,
+          // Celebratory Fanfare Phrase (G4 -> G4 -> A4 -> C5)
+          notes: [
+            { note: 'G4', beats: 0.78 },
+            { note: 'G4', beats: 0.78 },
+            { note: 'A4', beats: 1.05 },
+            { note: 'C5', beats: 1.85 }
+          ]
+        },
+        {
+          id: 'dream-rock',
+          title: 'DREAM ROCK',
+          contourLabel: '∿ ROCKING',
+          bgColor: '#C77DFF', // Electric Lavender
+          textColor: '#000000',
+          badgeBg: 'rgba(0, 0, 0, 0.14)',
+          shapeName: 'Hexagon',
+          shapeSvg: `
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
+              <polygon points="50,6 90,28 90,72 50,94 10,72 10,28" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round" />
+            </svg>`,
+          // Gentle Rocking Phrase (E4 -> G4 -> E4 -> D4 -> C4)
+          notes: [
+            { note: 'E4', beats: 1.15 },
+            { note: 'G4', beats: 1.15 },
+            { note: 'E4', beats: 1.15 },
+            { note: 'D4', beats: 1.15 },
+            { note: 'C4', beats: 1.7 }
+          ]
+        }
+      ];
+
+      /* =======================================================================
+         3. APPLICATION STATE
+         ======================================================================= */
+      const state = {
+        audioReady: false,
+        instrument: 'xylophone',
+        dwellSeconds: 1.0,       // 0.5s – 2.0s (default 1.0s)
+        padCount: 6,             // 4, 5, or 6 (default 6)
+        speedMode: 'normal',     // 'slow' | 'normal' | 'fast'
+        volumeLevel: 1.0,        // 1.0 (MAX +6dB), 0.75 (High), 0.5 (Med)
+        repeatWhileGazing: false,
+        showGazePointer: true
+      };
+
+      const SPEED_BEAT_MS = {
+        slow: 490,
+        normal: 310,
+        fast: 205
+      };
+
+      const RING_RADIUS = 54;
+      const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+      // Active dwell state
+      let activeDwell = {
+        padId: null,
+        padElement: null,
+        ringCircle: null,
+        ringText: null,
+        riseEl: null,
+        startTime: 0,
+        rafId: null,
+        hasTriggered: false,
+        repeatTimeoutId: null
+      };
+
+      // Active playing phrase session (so gazing at a new pad cancels it immediately!)
+      let activePhrase = {
+        sessionId: 0,
+        padId: null,
+        padElement: null,
+        timers: [],
+        voiceBuses: []
+      };
+
+      /* =======================================================================
+         4. MAXIMUM-LOUDNESS WEB AUDIO API SYNTHESIZER
+            Chain: Per-Voice Synthesis -> Phrase Bus -> Active Pre-Boost Gain ->
+                   DynamicsCompressor Maximizer -> Soft-Clip WaveShaper Limiter ->
+                   Safety Brickwall Limiter -> Master Volume (+6dB at MAX) -> Out
+         ======================================================================= */
+      let audioCtx = null;
+      let preBoostGain = null;
+      let masterCompressor = null;
+      let softClipShaper = null;
+      let safetyLimiter = null;
+      let masterGain = null;
+
+      /**
+       * Generate a smooth soft-clip saturation curve to boost perceived loudness
+       * while preventing harsh digital square-wave clipping
+       */
+      function createSoftClipCurve(amount) {
+        const samples = 44100;
+        const curve = new Float32Array(samples);
+        const deg = Math.PI / 180;
+        for (let i = 0; i < samples; i++) {
+          const x = (i * 2) / samples - 1;
+          curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+        }
+        return curve;
+      }
+
+      function initAudioEngine() {
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContextClass();
+
+            // Stage 1: Active Pre-Boost Gain (+6dB push into compressor)
+            preBoostGain = audioCtx.createGain();
+            preBoostGain.gain.value = 2.1;
+
+            // Stage 2: Maximizer DynamicsCompressorNode
+            masterCompressor = audioCtx.createDynamicsCompressor();
+            masterCompressor.threshold.setValueAtTime(-18, audioCtx.currentTime);
+            masterCompressor.knee.setValueAtTime(6, audioCtx.currentTime);
+            masterCompressor.ratio.setValueAtTime(14, audioCtx.currentTime);
+            masterCompressor.attack.setValueAtTime(0.002, audioCtx.currentTime);
+            masterCompressor.release.setValueAtTime(0.11, audioCtx.currentTime);
+
+            // Stage 3: Soft-Clip WaveShaper Limiter
+            softClipShaper = audioCtx.createWaveShaper();
+            softClipShaper.curve = createSoftClipCurve(28);
+            softClipShaper.oversample = '2x';
+
+            // Stage 4: Safety Brickwall Limiter
+            safetyLimiter = audioCtx.createDynamicsCompressor();
+            safetyLimiter.threshold.setValueAtTime(-1.2, audioCtx.currentTime);
+            safetyLimiter.knee.setValueAtTime(0, audioCtx.currentTime);
+            safetyLimiter.ratio.setValueAtTime(20, audioCtx.currentTime);
+            safetyLimiter.attack.setValueAtTime(0.001, audioCtx.currentTime);
+            safetyLimiter.release.setValueAtTime(0.04, audioCtx.currentTime);
+
+            // Stage 5: Master Volume Gain (+6dB / 2.0x boost at MAX preset)
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = getMasterGainValue(state.volumeLevel);
+
+            // Connect high-loudness chain
+            preBoostGain.connect(masterCompressor);
+            masterCompressor.connect(softClipShaper);
+            softClipShaper.connect(safetyLimiter);
+            safetyLimiter.connect(masterGain);
+            masterGain.connect(audioCtx.destination);
+          }
+
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          state.audioReady = true;
+        } catch (err) {
+          console.error('Web Audio initialization failed:', err);
+        }
+      }
+
+      function getMasterGainValue(level) {
+        // MAX (1.0) delivers full +6dB boosted output
+        if (level >= 0.99) return 1.85;
+        if (level >= 0.74) return 1.25;
+        return 0.78;
+      }
+
+      /**
+       * Synthesize a single musical note routed into a cancellable phraseBus
+       */
+      function playSynthVoice(freq, durationSec, phraseBus) {
+        if (!audioCtx || !phraseBus) return;
+        const now = audioCtx.currentTime;
+        const dur = Math.max(0.28, durationSec);
+
+        switch (state.instrument) {
+          case 'xylophone':
+            synthXylophone(freq, now, dur, phraseBus);
+            break;
+          case 'epiano':
+            synthElectricPiano(freq, now, dur, phraseBus);
+            break;
+          case 'bells':
+            synthMagicBells(freq, now, dur, phraseBus);
+            break;
+          case 'organ':
+            synthSuperOrgan(freq, now, dur, phraseBus);
+            break;
+          case 'brass':
+            synthBrassHorn(freq, now, dur, phraseBus);
+            break;
+          case 'steeldrum':
+            synthSteelDrum(freq, now, dur, phraseBus);
+            break;
+          default:
+            synthXylophone(freq, now, dur, phraseBus);
+        }
+      }
+
+      /* --- 1. XYLOPHONE / MARIMBA --- */
+      function synthXylophone(freq, now, dur, bus) {
+        const decay = Math.max(0.65, dur * 1.4);
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(bus);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.15, now + 0.005);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc1.connect(voiceGain);
+
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 4, now);
+        g2.gain.setValueAtTime(0.48, now);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+
+        const oscClick = audioCtx.createOscillator();
+        const clickGain = audioCtx.createGain();
+        oscClick.type = 'square';
+        oscClick.frequency.setValueAtTime(freq * 2.5, now);
+        clickGain.gain.setValueAtTime(0.36, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+        oscClick.connect(clickGain);
+        clickGain.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        oscClick.start(now);
+        osc1.stop(now + decay + 0.05);
+        osc2.stop(now + 0.25);
+        oscClick.stop(now + 0.05);
+      }
+
+      /* --- 2. ELECTRIC PIANO --- */
+      function synthElectricPiano(freq, now, dur, bus) {
+        const decay = Math.max(0.95, dur * 1.7);
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(bus);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.08, now + 0.012);
+        voiceGain.gain.exponentialRampToValueAtTime(0.38, now + 0.35);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 2, now);
+        g2.gain.setValueAtTime(0.35, now);
+        g2.gain.exponentialRampToValueAtTime(0.06, now + 0.55);
+
+        const osc3 = audioCtx.createOscillator();
+        const g3 = audioCtx.createGain();
+        osc3.type = 'sine';
+        osc3.frequency.setValueAtTime(freq * 3, now);
+        g3.gain.setValueAtTime(0.42, now);
+        g3.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+        osc1.connect(voiceGain);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+        osc3.connect(g3);
+        g3.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc3.start(now);
+        osc1.stop(now + decay + 0.05);
+        osc2.stop(now + decay + 0.05);
+        osc3.stop(now + 0.3);
+      }
+
+      /* --- 3. MAGIC BELLS / CHIMES --- */
+      function synthMagicBells(freq, now, dur, bus) {
+        const decay = Math.max(1.25, dur * 1.9);
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(bus);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.05, now + 0.006);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+        const partials = [
+          { ratio: 1.0,   amp: 0.78, len: decay },
+          { ratio: 2.0,   amp: 0.48, len: decay * 0.75 },
+          { ratio: 2.756, amp: 0.36, len: decay * 0.55 },
+          { ratio: 4.07,  amp: 0.25, len: decay * 0.35 }
+        ];
+
+        partials.forEach((p, idx) => {
+          const osc = audioCtx.createOscillator();
+          const pGain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq * p.ratio, now);
+          if (idx > 0) osc.detune.setValueAtTime(idx * 4, now);
+          pGain.gain.setValueAtTime(p.amp, now);
+          pGain.gain.exponentialRampToValueAtTime(0.001, now + p.len);
+          osc.connect(pGain);
+          pGain.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + p.len + 0.05);
+        });
+      }
+
+      /* --- 4. SUPER SYNTH ORGAN --- */
+      function synthSuperOrgan(freq, now, dur, bus) {
+        const hold = Math.max(0.24, dur * 0.92);
+        const voiceGain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(Math.min(freq * 6, 4800), now);
+
+        voiceGain.connect(filter);
+        filter.connect(bus);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.95, now + 0.015);
+        voiceGain.gain.setValueAtTime(0.9, now + hold);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + hold + 0.22);
+
+        const drawbars = [
+          { mult: 0.5, type: 'sine',     gain: 0.35 },
+          { mult: 1.0, type: 'sawtooth', gain: 0.45 },
+          { mult: 2.0, type: 'square',   gain: 0.28 },
+          { mult: 3.0, type: 'sine',     gain: 0.25 }
+        ];
+
+        drawbars.forEach((d) => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = d.type;
+          osc.frequency.setValueAtTime(freq * d.mult, now);
+          g.gain.setValueAtTime(d.gain, now);
+          osc.connect(g);
+          g.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + hold + 0.26);
+        });
+      }
+
+      /* --- 5. BRASS FANFARE HORN --- */
+      function synthBrassHorn(freq, now, dur, bus) {
+        const hold = Math.max(0.24, dur * 0.9);
+        const voiceGain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.Q.setValueAtTime(3.2, now);
+
+        filter.frequency.setValueAtTime(freq * 1.25, now);
+        filter.frequency.exponentialRampToValueAtTime(Math.min(freq * 7.5, 6200), now + 0.08);
+        filter.frequency.exponentialRampToValueAtTime(freq * 3.1, now + hold + 0.15);
+
+        voiceGain.connect(filter);
+        filter.connect(bus);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.12, now + 0.04);
+        voiceGain.gain.setValueAtTime(0.96, now + hold);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + hold + 0.22);
+
+        [-6, 6].forEach((detuneCents) => {
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.detune.setValueAtTime(detuneCents, now);
+          osc.connect(voiceGain);
+          osc.start(now);
+          osc.stop(now + hold + 0.26);
+        });
+      }
+
+      /* --- 6. STEEL DRUM --- */
+      function synthSteelDrum(freq, now, dur, bus) {
+        const decay = Math.max(0.75, dur * 1.45);
+        const voiceGain = audioCtx.createGain();
+        voiceGain.connect(bus);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(1.12, now + 0.008);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+        const osc1 = audioCtx.createOscillator();
+        osc1.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq * 0.985, now);
+        osc1.frequency.exponentialRampToValueAtTime(freq, now + 0.04);
+        osc1.connect(voiceGain);
+
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 2.0, now);
+        g2.gain.setValueAtTime(0.56, now);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + decay * 0.7);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+
+        const osc3 = audioCtx.createOscillator();
+        const g3 = audioCtx.createGain();
+        osc3.type = 'sine';
+        osc3.frequency.setValueAtTime(freq * 3.01, now);
+        g3.gain.setValueAtTime(0.3, now);
+        g3.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc3.connect(g3);
+        g3.connect(voiceGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc3.start(now);
+        osc1.stop(now + decay + 0.05);
+        osc2.stop(now + decay * 0.75);
+        osc3.stop(now + 0.38);
+      }
+
+      /* =======================================================================
+         5. PHRASE SEQUENCER & IMMEDIATE CANCELLATION ENGINE
+         ======================================================================= */
+      function stopActivePhrase() {
+        // Clear all scheduled note & LED timers
+        activePhrase.timers.forEach((tId) => clearTimeout(tId));
+        activePhrase.timers = [];
+
+        // Smoothly mute any ringing audio buses from the previous phrase in 15ms
+        if (audioCtx && activePhrase.voiceBuses.length > 0) {
+          const now = audioCtx.currentTime;
+          activePhrase.voiceBuses.forEach((bus) => {
+            try {
+              bus.gain.cancelScheduledValues(now);
+              bus.gain.setValueAtTime(bus.gain.value, now);
+              bus.gain.linearRampToValueAtTime(0.0001, now + 0.015);
+            } catch (e) {
+              // Ignore already-disconnected nodes
+            }
+          });
+        }
+        activePhrase.voiceBuses = [];
+
+        // Remove active visual highlights from previous pad & its LEDs
+        if (activePhrase.padElement) {
+          activePhrase.padElement.classList.remove('phrase-active', 'flashing');
+          const cols = activePhrase.padElement.querySelectorAll('.pitch-step-col');
+          cols.forEach((col) => col.classList.remove('lit'));
+        }
+
+        activePhrase.padId = null;
+        activePhrase.padElement = null;
+      }
+
+      /**
+       * Trigger a pad's unique pentatonic musical phrase and animate its
+       * pitch-contour LED strip in exact synchronization with every note.
+       */
+      function triggerPhrasePad(padEl, padDef) {
+        if (!state.audioReady) {
+          initAudioEngine();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+
+        // Immediately cancel any currently playing phrase
+        stopActivePhrase();
+
+        const sessionId = ++activePhrase.sessionId;
+        activePhrase.padId = padDef.id;
+        activePhrase.padElement = padEl;
+
+        // Create dedicated cancellable gain bus for this phrase
+        let phraseBus = null;
+        if (audioCtx && preBoostGain) {
+          phraseBus = audioCtx.createGain();
+          phraseBus.gain.setValueAtTime(1.0, audioCtx.currentTime);
+          phraseBus.connect(preBoostGain);
+          activePhrase.voiceBuses.push(phraseBus);
+        }
+
+        // Trigger initial flash burst & active strobe border
+        padEl.classList.remove('flashing');
+        void padEl.offsetWidth;
+        padEl.classList.add('flashing', 'phrase-active');
+
+        const stepCols = padEl.querySelectorAll('.pitch-step-col');
+        const beatMs = SPEED_BEAT_MS[state.speedMode] || 310;
+        let cumulativeMs = 0;
+
+        padDef.notes.forEach((step, idx) => {
+          const noteDurationMs = step.beats * beatMs;
+          const noteStartMs = cumulativeMs;
+
+          const startTimer = setTimeout(() => {
+            if (activePhrase.sessionId !== sessionId) return;
+
+            // Light up corresponding pitch-contour LED
+            stepCols.forEach((col, cIdx) => {
+              if (cIdx === idx) {
+                col.classList.add('lit');
+              } else {
+                col.classList.remove('lit');
+              }
+            });
+
+            // Play the exact note frequency
+            const pitchInfo = PITCH_MAP[step.note];
+            if (pitchInfo) {
+              playSynthVoice(pitchInfo.freq, noteDurationMs / 1000, phraseBus);
+            }
+          }, noteStartMs);
+
+          activePhrase.timers.push(startTimer);
+          cumulativeMs += noteDurationMs;
+        });
+
+        // Completion timer when the full phrase finishes
+        const finishTimer = setTimeout(() => {
+          if (activePhrase.sessionId !== sessionId) return;
+
+          stepCols.forEach((col) => col.classList.remove('lit'));
+          padEl.classList.remove('phrase-active', 'flashing');
+          activePhrase.padId = null;
+          activePhrase.padElement = null;
+
+          // If Repeat-Gaze is ON and student is still gazing at this pad, restart dwell
+          if (
+            state.repeatWhileGazing &&
+            activeDwell.padElement === padEl &&
+            activeDwell.hasTriggered
+          ) {
+            activeDwell.hasTriggered = false;
+            activeDwell.startTime = performance.now();
+            resetDwellVisuals(activeDwell.ringCircle, activeDwell.ringText, activeDwell.riseEl);
+            runDwellLoop(padEl, padDef);
+          }
+        }, cumulativeMs + 90);
+
+        activePhrase.timers.push(finishTimer);
+      }
+
+      /* =======================================================================
+         6. RENDERING PHRASE PADS (4 / 5 / 6 RESPONSIVE LAYOUTS + PITCH STRIPS)
+         ======================================================================= */
+      const padsContainer = document.getElementById('pads-container');
+
+      function createPadElement(padDef) {
+        const padEl = document.createElement('button');
+        padEl.type = 'button';
+        padEl.className = 'phrase-pad';
+        padEl.dataset.padId = padDef.id;
+        padEl.style.backgroundColor = padDef.bgColor;
+        padEl.style.color = padDef.textColor;
+        padEl.setAttribute('aria-label', `${padDef.title}, ${padDef.contourLabel}, ${padDef.shapeName}`);
+
+        // Build Visual Note Step Strip (LEDs positioned at relative pitch heights!)
+        const stripHtml = padDef.notes
+          .map((step) => {
+            const p = PITCH_MAP[step.note];
+            return `
+              <div class="pitch-step-col">
+                <div class="pitch-stem" style="height: ${p.heightPct}%;">
+                  <div class="pitch-led">${p.label}</div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        padEl.innerHTML = `
+          <div class="dwell-rise"></div>
+          <div class="play-flash"></div>
+
+          <!-- Large Centered High-Contrast Circular SVG Dwell Progress Ring -->
+          <div class="dwell-ring-container">
+            <svg viewBox="0 0 128 128" class="w-full h-full -rotate-90">
+              <circle cx="64" cy="64" r="${RING_RADIUS}"
+                      fill="rgba(0, 0, 0, 0.72)"
+                      stroke="rgba(255, 255, 255, 0.32)"
+                      stroke-width="14"></circle>
+              <circle class="dwell-progress-circle"
+                      cx="64" cy="64" r="${RING_RADIUS}"
+                      fill="none"
+                      stroke="#FFFFFF"
+                      stroke-width="14"
+                      stroke-linecap="round"
+                      stroke-dasharray="${RING_CIRCUMFERENCE}"
+                      stroke-dashoffset="${RING_CIRCUMFERENCE}"></circle>
+            </svg>
+            <div class="dwell-ring-text absolute inset-0 flex items-center justify-center text-white font-black text-2xl sm:text-3xl tracking-tight tabular-nums pointer-events-none">
+              ${state.dwellSeconds.toFixed(1)}s
+            </div>
+          </div>
+
+          <!-- Top: Large High-Contrast Geometric Shape Icon -->
+          <div class="pad-icon-wrap">
+            ${padDef.shapeSvg}
+          </div>
+
+          <!-- Middle: Bold Phrase Title & Melodic Contour Arrows -->
+          <div class="flex flex-col items-center gap-1 pointer-events-none my-0.5">
+            <div class="pad-title">${padDef.title}</div>
+            <div class="pad-contour-badge" style="background-color: ${padDef.badgeBg};">
+              ${padDef.contourLabel}
+            </div>
+          </div>
+
+          <!-- Bottom: Synchronized Pitch-Contour Note Step Strip -->
+          <div class="note-strip-box" aria-hidden="true">
+            ${stripHtml}
+          </div>
+        `;
+
+        // Eye-Gaze & Pointer Hover Dwell Activation
+        padEl.addEventListener('pointerenter', (e) => {
+          if (e.pointerType === 'touch') return;
+          startDwell(padEl, padDef);
+        });
+
+        padEl.addEventListener('pointerleave', () => {
+          if (activeDwell.padElement === padEl) {
+            cancelActiveDwell();
+          }
+        });
+
+        // Direct Click or Touch Tap triggers immediately (teacher testing / touch)
+        padEl.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          triggerPhrasePad(padEl, padDef);
+
+          // Prevent duplicate dwell trigger immediately after manual click
+          if (activeDwell.padElement === padEl) {
+            activeDwell.hasTriggered = true;
+            resetDwellVisuals(activeDwell.ringCircle, activeDwell.ringText, activeDwell.riseEl);
+            if (activeDwell.rafId) {
+              cancelAnimationFrame(activeDwell.rafId);
+              activeDwell.rafId = null;
+            }
+          }
+        });
+
+        return padEl;
+      }
+
+      function renderBoard() {
+        cancelActiveDwell();
+        stopActivePhrase();
+        padsContainer.innerHTML = '';
+
+        const activePads = PHRASE_PADS.slice(0, state.padCount);
+        let row1Pads = [];
+        let row2Pads = [];
+
+        if (state.padCount === 4) {
+          // 2x2 grid
+          row1Pads = activePads.slice(0, 2);
+          row2Pads = activePads.slice(2, 4);
+        } else if (state.padCount === 5) {
+          // Balanced 3+2 large layout
+          row1Pads = activePads.slice(0, 3);
+          row2Pads = activePads.slice(3, 5);
+        } else {
+          // 3x2 grid (default 6 pads)
+          row1Pads = activePads.slice(0, 3);
+          row2Pads = activePads.slice(3, 6);
+        }
+
+        [row1Pads, row2Pads].forEach((rowItems) => {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'pads-row';
+          rowItems.forEach((padDef) => {
+            rowEl.appendChild(createPadElement(padDef));
+          });
+          padsContainer.appendChild(rowEl);
+        });
+      }
+
+      /* =======================================================================
+         7. EYE-GAZE DWELL ENGINE (0.5s – 2.0s WITH COUNTDOWN RING & FILL)
+         ======================================================================= */
+      function resetDwellVisuals(ringCircle, ringText, riseEl) {
+        if (ringCircle) {
+          ringCircle.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+        }
+        if (ringText) {
+          ringText.textContent = `${state.dwellSeconds.toFixed(1)}s`;
+        }
+        if (riseEl) {
+          riseEl.style.height = '0%';
+        }
+      }
+
+      function cancelActiveDwell() {
+        if (activeDwell.rafId) {
+          cancelAnimationFrame(activeDwell.rafId);
+        }
+        if (activeDwell.repeatTimeoutId) {
+          clearTimeout(activeDwell.repeatTimeoutId);
+        }
+        if (activeDwell.padElement) {
+          activeDwell.padElement.classList.remove('gazing');
+        }
+        resetDwellVisuals(activeDwell.ringCircle, activeDwell.ringText, activeDwell.riseEl);
+
+        activeDwell = {
+          padId: null,
+          padElement: null,
+          ringCircle: null,
+          ringText: null,
+          riseEl: null,
+          startTime: 0,
+          rafId: null,
+          hasTriggered: false,
+          repeatTimeoutId: null
+        };
+      }
+
+      function startDwell(padEl, padDef) {
+        if (!state.audioReady) return;
+
+        // If gazing onto a DIFFERENT pad while another phrase is playing,
+        // immediately cancel the currently playing phrase and start dwelling on the new pad!
+        if (activePhrase.padId && activePhrase.padId !== padDef.id) {
+          stopActivePhrase();
+        }
+
+        cancelActiveDwell();
+
+        const ringCircle = padEl.querySelector('.dwell-progress-circle');
+        const ringText = padEl.querySelector('.dwell-ring-text');
+        const riseEl = padEl.querySelector('.dwell-rise');
+
+        padEl.classList.add('gazing');
+
+        activeDwell = {
+          padId: padDef.id,
+          padElement: padEl,
+          ringCircle,
+          ringText,
+          riseEl,
+          startTime: performance.now(),
+          rafId: null,
+          hasTriggered: false,
+          repeatTimeoutId: null
+        };
+
+        runDwellLoop(padEl, padDef);
+      }
+
+      function runDwellLoop(padEl, padDef) {
+        function step(now) {
+          if (activeDwell.padElement !== padEl || activeDwell.hasTriggered) return;
+
+          const durationMs = state.dwellSeconds * 1000;
+          const elapsed = now - activeDwell.startTime;
+          const progress = Math.min(elapsed / durationMs, 1);
+          const remainingSec = Math.max(0, (durationMs - elapsed) / 1000);
+
+          if (activeDwell.ringCircle) {
+            const offset = RING_CIRCUMFERENCE * (1 - progress);
+            activeDwell.ringCircle.style.strokeDashoffset = String(offset);
+          }
+          if (activeDwell.ringText) {
+            activeDwell.ringText.textContent = `${remainingSec.toFixed(1)}s`;
+          }
+          if (activeDwell.riseEl) {
+            activeDwell.riseEl.style.height = `${(progress * 100).toFixed(1)}%`;
+          }
+
+          if (progress >= 1) {
+            activeDwell.hasTriggered = true;
+            triggerPhrasePad(padEl, padDef);
+
+            // Reset progress ring visuals shortly after launch while phrase plays
+            setTimeout(() => {
+              if (activeDwell.padElement === padEl) {
+                resetDwellVisuals(activeDwell.ringCircle, activeDwell.ringText, activeDwell.riseEl);
+              }
+            }, 180);
+            return;
+          }
+
+          activeDwell.rafId = requestAnimationFrame(step);
+        }
+
+        activeDwell.rafId = requestAnimationFrame(step);
+      }
+
+      /* =======================================================================
+         8. HIGH-CONTRAST GAZE RING CURSOR TRACKER
+         ======================================================================= */
+      const gazePointer = document.getElementById('gaze-pointer');
+
+      function updateGazePointerVisibility() {
+        if (state.showGazePointer && state.audioReady) {
+          gazePointer.classList.add('active');
+        } else {
+          gazePointer.classList.remove('active');
+        }
+      }
+
+      window.addEventListener('pointermove', (e) => {
+        if (!state.showGazePointer || !state.audioReady) return;
+        if (e.pointerType === 'touch') return;
+        gazePointer.style.left = `${e.clientX}px`;
+        gazePointer.style.top = `${e.clientY}px`;
+      }, { passive: true });
+
+      /* =======================================================================
+         9. TEACHER CONTROL BAR LISTENERS (CLICK/TAP ONLY — STUDENT-SAFE)
+         ======================================================================= */
+      const startOverlay = document.getElementById('start-overlay');
+      const startMusicBtn = document.getElementById('start-music-btn');
+      const teacherBar = document.getElementById('teacher-bar');
+      const hideControlsBtn = document.getElementById('hide-controls-btn');
+      const unlockControlsBtn = document.getElementById('unlock-controls-btn');
+
+      const dwellSlider = document.getElementById('dwell-slider');
+      const dwellReadout = document.getElementById('dwell-readout');
+      const instrumentSelect = document.getElementById('instrument-select');
+      const speedBtns = document.querySelectorAll('.speed-btn');
+      const padsBtns = document.querySelectorAll('.pads-btn');
+      const volBtns = document.querySelectorAll('.vol-btn');
+      const testAudioBtn = document.getElementById('test-audio-btn');
+      const cursorToggleBtn = document.getElementById('cursor-toggle-btn');
+      const cursorLabel = document.getElementById('cursor-label');
+      const repeatToggleBtn = document.getElementById('repeat-toggle-btn');
+      const repeatLabel = document.getElementById('repeat-label');
+
+      function playTestFlourish() {
+        initAudioEngine();
+        stopActivePhrase();
+        if (!audioCtx || !preBoostGain) return;
+        const bus = audioCtx.createGain();
+        bus.gain.setValueAtTime(1.0, audioCtx.currentTime);
+        bus.connect(preBoostGain);
+        activePhrase.voiceBuses.push(bus);
+
+        playSynthVoice(PITCH_MAP.C4.freq, 0.32, bus);
+        setTimeout(() => playSynthVoice(PITCH_MAP.E4.freq, 0.32, bus), 110);
+        setTimeout(() => playSynthVoice(PITCH_MAP.G4.freq, 0.32, bus), 220);
+        setTimeout(() => playSynthVoice(PITCH_MAP.C5.freq, 0.65, bus), 330);
+      }
+
+      // Start button unlocks audio & enters full-screen board
+      startMusicBtn.addEventListener('click', () => {
+        initAudioEngine();
+        startOverlay.style.display = 'none';
+        updateGazePointerVisibility();
+        playTestFlourish();
+      });
+
+      // Test Audio button in teacher bar
+      testAudioBtn.addEventListener('click', () => {
+        playTestFlourish();
+      });
+
+      // Dwell Time Slider (0.5s – 2.0s)
+      dwellSlider.addEventListener('input', (e) => {
+        state.dwellSeconds = parseFloat(e.target.value);
+        dwellReadout.textContent = `${state.dwellSeconds.toFixed(1)}s`;
+      });
+
+      // Instrument Selector (6 Voices)
+      instrumentSelect.addEventListener('change', (e) => {
+        state.instrument = e.target.value;
+        playTestFlourish();
+      });
+
+      // Phrase Speed Selector (Slow / Normal / Fast)
+      speedBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.speedMode = btn.dataset.speed;
+          speedBtns.forEach((b) => {
+            if (b === btn) {
+              b.classList.add('bg-[#00F0FF]', 'text-black');
+              b.classList.remove('text-gray-300', 'hover:text-white');
+            } else {
+              b.classList.remove('bg-[#00F0FF]', 'text-black');
+              b.classList.add('text-gray-300', 'hover:text-white');
+            }
+          });
+        });
+      });
+
+      // Pad Count Selector (4 / 5 / 6 Pads)
+      padsBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.padCount = parseInt(btn.dataset.pads, 10);
+          padsBtns.forEach((b) => {
+            if (b === btn) {
+              b.classList.add('bg-[#39FF14]', 'text-black');
+              b.classList.remove('text-gray-300', 'hover:text-white');
+            } else {
+              b.classList.remove('bg-[#39FF14]', 'text-black');
+              b.classList.add('text-gray-300', 'hover:text-white');
+            }
+          });
+          renderBoard();
+        });
+      });
+
+      // Volume Preset Selector (MAX / High / Med)
+      volBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.volumeLevel = parseFloat(btn.dataset.vol);
+          if (masterGain && audioCtx) {
+            masterGain.gain.setTargetAtTime(
+              getMasterGainValue(state.volumeLevel),
+              audioCtx.currentTime,
+              0.02
+            );
+          }
+          volBtns.forEach((b) => {
+            if (b === btn) {
+              b.classList.add('bg-[#FF8C00]', 'text-black');
+              b.classList.remove('text-gray-300', 'hover:text-white');
+            } else {
+              b.classList.remove('bg-[#FF8C00]', 'text-black');
+              b.classList.add('text-gray-300', 'hover:text-white');
+            }
+          });
+        });
+      });
+
+      // High-Contrast Gaze Ring Toggle
+      cursorToggleBtn.addEventListener('click', () => {
+        state.showGazePointer = !state.showGazePointer;
+        cursorLabel.textContent = state.showGazePointer ? 'ON' : 'OFF';
+        cursorLabel.className = state.showGazePointer ? 'text-[#39FF14]' : 'text-gray-400';
+        updateGazePointerVisibility();
+      });
+
+      // Repeat While Gazing Toggle
+      repeatToggleBtn.addEventListener('click', () => {
+        state.repeatWhileGazing = !state.repeatWhileGazing;
+        repeatLabel.textContent = state.repeatWhileGazing ? 'ON' : 'OFF';
+        repeatLabel.className = state.repeatWhileGazing ? 'text-[#39FF14]' : 'text-gray-400';
+      });
+
+      // Lock / Hide Teacher Controls
+      hideControlsBtn.addEventListener('click', () => {
+        teacherBar.classList.add('hidden');
+        unlockControlsBtn.classList.remove('hidden');
+      });
+
+      unlockControlsBtn.addEventListener('click', () => {
+        teacherBar.classList.remove('hidden');
+        unlockControlsBtn.classList.add('hidden');
+      });
+
+      // Cleanly reset dwell when gaze leaves the browser window
+      window.addEventListener('blur', cancelActiveDwell);
+      document.addEventListener('mouseleave', cancelActiveDwell);
+
+      // Initial render of 6-pad 3x2 board
+      renderBoard();
+    })();
+  </script>
+</body>
+</html>
